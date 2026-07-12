@@ -1,0 +1,8 @@
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: example_route
+          uri: ${GATEWAY_URI:https://example.org}
+          predicates:
+            - Path=/example/**
