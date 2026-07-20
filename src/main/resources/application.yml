@@ -1,8 +1,16 @@
+server:
+  port: 8080
+
 spring:
   cloud:
     gateway:
       routes:
-        - id: example_route
-          uri: ${GATEWAY_URI:https://example.org}
+        - id: auth-service
+          uri: http://localhost:8084
           predicates:
-            - Path=/example/**
+            - Path=/api/auth/**
+
+        - id: query-service
+          uri: http://localhost:8081
+          predicates:
+            - Path=/api/v1/query/**

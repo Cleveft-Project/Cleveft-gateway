@@ -1,4 +1,4 @@
-package com.cleveft.gateway.exception;
+package com.cleveft.gateway;
 
 import org.springframework.boot.web.reactive.error.ErrorWebExceptionHandler;
 import org.springframework.context.annotation.Configuration;
