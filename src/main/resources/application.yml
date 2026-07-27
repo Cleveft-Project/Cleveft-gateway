@@ -1,16 +1,111 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
+  address: 0.0.0.0
 
 spring:
+  application:
+    name: cleveft-gateway
+
+  codec:
+    # Lecture audio is streamed through to the transcription service. This caps
+    # only what the gateway will buffer in memory, not the upload size itself.
+    max-in-memory-size: 8MB
+
   cloud:
     gateway:
+      # -------------------------------------------------------------------
+      #  CORS
+      #  The Expo dev client runs on localhost:8081/8083 in the browser and on
+      #  an arbitrary LAN IP on a physical device, so origins are matched by
+      #  pattern rather than listed exhaustively.
+      # -------------------------------------------------------------------
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,http://10.*:*,http://172.*:*,http://192.168.*:*,exp://*,capacitor://*}
+            allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+            allowedHeaders: ["*"]
+            exposedHeaders: [Authorization, X-Auth-Error, Retry-After]
+            allowCredentials: true
+            maxAge: 3600
+
+      # -------------------------------------------------------------------
+      #  Routes — every service reachable through :8080 and nothing else.
+      # -------------------------------------------------------------------
       routes:
         - id: auth-service
-          uri: http://localhost:8084
+          uri: ${AUTH_SERVICE_URL:http://localhost:8084}
           predicates:
             - Path=/api/auth/**
 
-        - id: query-service
-          uri: http://localhost:8081
+        - id: transcription-service
+          uri: ${TRANSCRIPTION_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/query/**
+            - Path=/api/v1/transcriptions/**
+
+        - id: query-service
+          uri: ${QUERY_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/query/**,/api/v1/conversations/**
+
+        - id: examprep-service
+          uri: ${EXAMPREP_SERVICE_URL:http://localhost:8085}
+          predicates:
+            - Path=/api/v1/examprep/**
+
+        - id: collab-service
+          uri: ${COLLAB_SERVICE_URL:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/collab/**
+
+      # -------------------------------------------------------------------
+      #  Downstream services (currently just auth-service) also carry their
+      #  own CORS config for standalone/direct-port dev access. When proxied
+      #  through here, that means the CORS response headers get set twice —
+      #  once by globalcors above, once by the downstream service — and the
+      #  browser rejects a header with duplicate values even if they match.
+      #  Applied to every route so this doesn't resurface as other services
+      #  grow their own CORS config.
+      # -------------------------------------------------------------------
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials Access-Control-Allow-Methods Access-Control-Allow-Headers Access-Control-Max-Age, RETAIN_FIRST
+
+      httpclient:
+        connect-timeout: 5000
+        # Transcription of a full lecture is slow; the client polls for status
+        # but the initial upload still has to survive the round trip.
+        response-timeout: 120s
+
+cleveft:
+  jwt:
+    # MUST match Cleveft-auth-service's cleveft.jwt.secret.
+    secret: ${JWT_SECRET:change-me-to-a-long-random-value-at-least-32-bytes}
+    issuer: cleveft-auth-service
+
+  # Everything not listed here requires a valid bearer token.
+  public-paths:
+    - /api/auth/signup
+    - /api/auth/signin
+    - /api/auth/refresh
+    - /api/auth/status
+    - /actuator/**
+
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    capacity: ${RATE_LIMIT_CAPACITY:120}
+    refill-per-minute: ${RATE_LIMIT_REFILL:120}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  level:
+    com.cleveft.gateway: ${LOG_LEVEL:INFO}
