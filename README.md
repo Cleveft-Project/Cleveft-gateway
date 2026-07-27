@@ -1,38 +1,61 @@
-# Cleveft-gateway
+<div align="center">
 
-The single entry point to the Cleveft backend. Every client request arrives
-here on port `8080` and is routed to one of five microservices — nothing else
-is exposed to the network.
+# 🚪 Cleveft Gateway
 
-Built with Spring Cloud Gateway (reactive, Netty) on Spring Boot 3.3.5, Java 21.
+**The single entry point to the Cleveft backend.**
 
-## Routes
+Every client request arrives here and is routed to one of five microservices.
+Nothing else is exposed to the network.
 
-| Inbound path                                    | Target service        | Default port |
-| ----------------------------------------------- | --------------------- | ------------ |
-| `/api/auth/**`                                   | auth-service          | 8084         |
-| `/api/v1/transcriptions/**`                      | transcription-service | 8082         |
-| `/api/v1/query/**`, `/api/v1/conversations/**`   | query-service         | 8081         |
-| `/api/v1/examprep/**`                            | examprep-service      | 8085         |
-| `/api/v1/collab/**`                              | collab-service        | 8086         |
+<br/>
 
-Each target is overridable by environment variable — `AUTH_SERVICE_URL`,
-`TRANSCRIPTION_SERVICE_URL`, `QUERY_SERVICE_URL`, `EXAMPREP_SERVICE_URL`,
-`COLLAB_SERVICE_URL` — which is how the same image works both on a developer's
-machine and inside the compose network.
+![Java](https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3.5-6DB33F?style=flat-square&logo=springboot&logoColor=white)
+![Spring Cloud](https://img.shields.io/badge/Spring_Cloud-2023.0.3-6DB33F?style=flat-square&logo=spring&logoColor=white)
+![JWT](https://img.shields.io/badge/JWT-HS256-000000?style=flat-square&logo=jsonwebtokens&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Port](https://img.shields.io/badge/Port-8080-6C757D?style=flat-square)
 
-## Authentication
+</div>
 
-Tokens are validated here, not by each service, using a custom
-`JwtAuthenticationFilter`. There is no OAuth2 resource server involved: the auth
-service signs HS256 tokens and the gateway verifies them against the same
-shared secret.
+---
 
-`JWT_SECRET` **must be byte-identical** to `cleveft.jwt.secret` in
-`Cleveft-auth-service`, or every authenticated request returns 401. Anything
-shorter than 32 bytes is rejected by the HS256 signer at startup.
+## 🧭 Route fan-out
 
-Everything requires a valid bearer token except these public paths:
+```mermaid
+flowchart LR
+    C["📱 Cleveft app"] --> G["🚪 Gateway :8080"]
+    G -->|"/api/auth/**"| A["🔐 Auth :8084"]
+    G -->|"/api/v1/transcriptions/**"| T["🎙️ Transcription :8082"]
+    G -->|"/api/v1/query/**<br/>/api/v1/conversations/**"| Q["💬 Query :8081"]
+    G -->|"/api/v1/examprep/**"| E["📝 Exam Prep :8085"]
+    G -->|"/api/v1/collab/**"| S["🤝 Collab :8086"]
+```
+
+| Inbound path | Service | Override with |
+| :--- | :--- | :--- |
+| `/api/auth/**` | auth | `AUTH_SERVICE_URL` |
+| `/api/v1/transcriptions/**` | transcription | `TRANSCRIPTION_SERVICE_URL` |
+| `/api/v1/query/**`, `/api/v1/conversations/**` | query | `QUERY_SERVICE_URL` |
+| `/api/v1/examprep/**` | exam prep | `EXAMPREP_SERVICE_URL` |
+| `/api/v1/collab/**` | collab | `COLLAB_SERVICE_URL` |
+
+Every target is an environment variable, which is how one image works both on a
+developer's machine and inside the compose network.
+
+---
+
+## 🔒 Authentication
+
+Tokens are validated **here**, once, by a custom `JwtAuthenticationFilter` — not
+by each service individually.
+
+> [!IMPORTANT]
+> There is no OAuth2 resource server involved. The auth service signs HS256
+> tokens and this gateway verifies them against the same shared secret, so
+> `JWT_SECRET` must be byte-identical in both.
+
+Everything requires a valid bearer token except:
 
 ```
 /api/auth/signup
@@ -42,47 +65,63 @@ Everything requires a valid bearer token except these public paths:
 /actuator/**
 ```
 
-## Rate limiting
+---
 
-`RateLimitFilter` applies a per-client token bucket, on by default.
+## 🛡️ Rate limiting
 
-| Variable              | Default | Meaning                       |
-| --------------------- | ------- | ----------------------------- |
-| `RATE_LIMIT_ENABLED`  | `true`  | Turn the filter off entirely  |
-| `RATE_LIMIT_CAPACITY` | `120`   | Bucket size                   |
-| `RATE_LIMIT_REFILL`   | `120`   | Tokens restored per minute    |
+`RateLimitFilter` applies a per-client token bucket, on by default. Rejected
+requests carry a `Retry-After` header.
 
-Rejected requests carry a `Retry-After` header.
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `RATE_LIMIT_ENABLED` | `true` | Turn the filter off entirely |
+| `RATE_LIMIT_CAPACITY` | `120` | Bucket size |
+| `RATE_LIMIT_REFILL` | `120` | Tokens restored per minute |
 
-## CORS
+---
+
+## 🌐 CORS
 
 The Expo dev client runs on `localhost:8081`/`8083` in a browser and on an
 arbitrary LAN IP on a physical device, so origins are matched by **pattern**
-rather than listed exhaustively. Override with
-`CORS_ALLOWED_ORIGIN_PATTERNS`; `*` is fine locally, pin it before deploying.
+rather than listed exhaustively. Override with `CORS_ALLOWED_ORIGIN_PATTERNS`;
+`*` is fine locally, pin it before deploying.
 
-One subtlety worth knowing: the auth service carries its own CORS config so it
-can be hit directly during development. Proxied through here, that would set
-the CORS headers twice and the browser rejects duplicated values even when they
-match — so a `DedupeResponseHeader` default filter retains the first of each.
+<details>
+<summary><b>Why a DedupeResponseHeader filter is applied to every route</b></summary>
 
-## Timeouts and body size
+<br/>
 
-Lecture audio is streamed through to the transcription service. `max-in-memory-size`
-caps only what the gateway buffers (8MB), not the upload size. The HTTP client
-allows a 120s response timeout, because the initial upload round trip has to
-survive even though the client subsequently polls for status.
+The auth service carries its own CORS config so it can be hit directly during
+development. Proxied through here, that sets the CORS headers **twice** — and a
+browser rejects a header with duplicate values even when both values match. A
+`DedupeResponseHeader` default filter retains the first of each, applied to all
+routes so this cannot resurface as other services grow their own CORS config.
 
-## Running it
+</details>
 
-With the rest of the stack:
+---
+
+## ⏱️ Timeouts and body size
+
+| Setting | Value | Why |
+| :--- | :--- | :--- |
+| `max-in-memory-size` | `8MB` | Caps what the gateway *buffers*, not the upload size |
+| `connect-timeout` | `5s` | |
+| `response-timeout` | `120s` | The initial lecture upload round trip has to survive, even though the client then polls for status |
+
+---
+
+## 🚀 Running it
+
+**With the full stack**
 
 ```bash
 cd ../cleveft-infra
 docker compose --profile services up -d --build
 ```
 
-On its own:
+**On its own**
 
 ```bash
 mvn spring-boot:run
@@ -90,3 +129,9 @@ mvn spring-boot:run
 
 Health and route introspection are exposed at `/actuator/health`,
 `/actuator/info` and `/actuator/gateway`.
+
+---
+
+<div align="center">
+<sub>Part of the <a href="https://github.com/Cleveft-Project">Cleveft</a> platform</sub>
+</div>
