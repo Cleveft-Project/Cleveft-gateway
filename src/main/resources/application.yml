@@ -89,6 +89,12 @@ cleveft:
     - /api/auth/signin
     - /api/auth/refresh
     - /api/auth/status
+    # Password reset, by definition, is used by someone who cannot sign in.
+    # Requiring a token here would mean only people who do not need it could
+    # reach it.
+    - /api/auth/forgot-password
+    - /api/auth/verify-code
+    - /api/auth/reset-password
     - /actuator/**
 
   rate-limit:
