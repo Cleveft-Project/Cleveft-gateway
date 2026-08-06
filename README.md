@@ -43,6 +43,15 @@ flowchart LR
 Every target is an environment variable, which is how one image works both on a
 developer's machine and inside the compose network.
 
+> [!IMPORTANT]
+> **`/internal/**` is deliberately absent from that table.** Four services expose
+> internal routes — per-user activity counts for the circle board, and the
+> cascading deletes that erase an account — and none of them authenticate a
+> caller, because they trust the network they sit on. They are reachable from
+> inside the compose network and from nowhere else. Adding a gateway route to
+> `/internal` would put an unauthenticated "delete this user" endpoint on the
+> public internet.
+
 ---
 
 ## 🔒 Authentication
